@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "watchdog-uptime"
+version = "0.1.0"
+description = "Self-hosted uptime watcher with Discord alerts. Python stdlib only."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+authors = [{ name = "watchdog contributors" }]
+keywords = ["uptime", "monitoring", "discord", "devops"]
+classifiers = [
+    "Environment :: No Input/Output (Daemon)",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Topic :: System :: Monitoring",
+]
+# Deliberately empty: zero runtime dependencies is the point.
+dependencies = []
+
+[project.scripts]
+watchdog = "watchdog.__main__:main"
+
+[tool.setuptools]
+packages = ["watchdog", "watchdog.checks"]

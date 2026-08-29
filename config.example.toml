@@ -1,0 +1,43 @@
+# watchdog example config — copy to config.toml and edit.
+# Every value shown is safe to run against the public internet.
+
+db_path = "watchdog.db"
+poll_interval = 15                  # scheduler tick (seconds)
+discord_webhook_url = ""            # leave empty and use env WATCHDOG_DISCORD_WEBHOOK instead
+alert_on_recovery = true
+
+# HTTP: 2xx/3xx is up; optional keyword must appear in the body.
+[[services]]
+name = "example-landing"
+url = "https://example.com"
+keyword = "Example Domain"
+interval_seconds = 60
+timeout_seconds = 10
+fail_threshold = 2                  # alert only after 2 consecutive failures
+
+# DNS: asks a *named resolver* directly (not the OS cache) — propagation checks.
+[[services]]
+name = "example-dns-cloudflare"
+domain = "example.com"
+resolver = "1.1.1.1"
+interval_seconds = 120
+timeout_seconds = 5
+
+# TCP: raw socket connect — good for databases, mail relays, game servers.
+[[services]]
+name = "example-https-port"
+host = "example.com"
+port = 443
+interval_seconds = 60
+timeout_seconds = 5
+
+# Cert: TLS handshake, reads notAfter. warn state below warn_days, down if expired.
+# (host alone infers a cert check on 443; `type` makes it explicit.)
+[[services]]
+name = "example-cert"
+type = "cert"
+host = "example.com"
+port = 443
+warn_days = 20                      # example.com renews ~every 90 days
+interval_seconds = 3600
+timeout_seconds = 10

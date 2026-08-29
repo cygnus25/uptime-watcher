@@ -1,0 +1,32 @@
+# Install:
+#   sudo useradd -r -s /usr/sbin/nologin watchdog
+#   sudo -u watchdog pipx install .          (as the watchdog user)
+#   sudo cp systemd/watchdog.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now watchdog
+#
+# The Discord webhook secret lives in /etc/watchdog/env, NOT in this unit file:
+#   echo 'WATCHDOG_DISCORD_WEBHOOK=https://discord.com/api/webhooks/...' | sudo tee /etc/watchdog/env
+#   sudo chown root:watchdog /etc/watchdog/env && sudo chmod 640 /etc/watchdog/env
+
+[Unit]
+Description=watchdog uptime monitor
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=watchdog
+Group=watchdog
+ExecStart=/home/watchdog/.local/bin/watchdog run --config /etc/watchdog/config.toml
+EnvironmentFile=/etc/watchdog/env
+Restart=always
+RestartSec=5
+# Hardening: the daemon only needs to read its config + write its DB dir.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/watchdog
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
