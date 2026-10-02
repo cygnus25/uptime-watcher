@@ -5,6 +5,11 @@ zero pip dependencies, one file of config, one SQLite database. Built for the
 "my VPS services should tell me when they die" problem, without paying a
 SaaS monitoring vendor or running a Prometheus/Grafana stack for four URLs.
 
+For people monitoring services they own, it checks configured endpoints and
+records their recent availability. It sends real network requests and can
+post alerts to a Discord webhook. It is a small self-hosted monitor and cannot
+establish the root cause of an outage.
+
 Why stdlib-only: it installs on any box with Python 3.11+ and nothing else.
 `apt install python3 && pipx install .` and you are done — no compiler
 toolchain, no dependency resolution, no supply surface.
@@ -23,6 +28,22 @@ toolchain, no dependency resolution, no supply surface.
   uptime percentages.
 
 ## Quickstart
+
+Requires Python 3.11 or newer. From this project directory, first copy the example configuration and replace its public example targets with services you are authorised to monitor. The example performs real HTTP, DNS, TCP, and TLS network requests. Leave the webhook unset until you want Discord alerts; never put the webhook URL in a committed file.
+
+On Windows PowerShell:
+
+```powershell
+Copy-Item .\config.example.toml .\config.toml
+notepad .\config.toml
+python -m watchdog --help
+python -m watchdog check-once --config .\config.toml
+python -m watchdog status --config .\config.toml
+```
+
+The first check writes `watchdog.db` by default. `status` reads that local SQLite history and shows each service's state and recent uptime. `check-once` can exit 1 when a service is down; read its status output before treating that as a program failure. Start the continuous monitor with `python -m watchdog run --config .\config.toml` and stop it with Ctrl+C. To enable alerts for that PowerShell session, set `$env:WATCHDOG_DISCORD_WEBHOOK` to your own Discord webhook URL before running checks. The webhook and monitored targets require network access.
+
+On Linux/macOS:
 
 ```bash
 pipx install .                    # or: python -m watchdog (from a clone)
