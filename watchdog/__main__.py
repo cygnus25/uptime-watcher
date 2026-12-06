@@ -12,8 +12,11 @@ import argparse
 import logging
 import sys
 
+from pathlib import Path
+
 from . import __version__
 from .config import ConfigError, load_config
+from .report import build_status_payload, render_html, render_json
 from .scheduler import check_once, run_daemon
 from .store import Store
 
@@ -22,10 +25,22 @@ def _fmt_state(state: str) -> str:
     return {"up": "UP", "down": "DOWN", "warn": "WARN", "unknown": "?"}.get(state, state)
 
 
-def cmd_status(cfg) -> int:
+def cmd_status(cfg, as_json: bool = False, html_path: str | None = None) -> int:
     store = Store(cfg.db_path)
     try:
         rows = store.status_rows()
+        if as_json or html_path:
+            payload = build_status_payload(store)
+            if html_path:
+                out = Path(html_path)
+                out.parent.mkdir(parents=True, exist_ok=True)
+                out.write_text(render_html(payload), encoding="utf-8")
+                if not as_json:
+                    print(f"wrote HTML status report to {out}")
+            if as_json:
+                print(render_json(payload))
+            return 1 if payload["overall_status"] == "outage" else 0
+
         if not rows:
             print("no services recorded yet — run `watchdog check-once` first")
             return 0
@@ -67,6 +82,8 @@ def main(argv: list[str] | None = None) -> int:
     common(p_once)
     p_status = sub.add_parser("status", help="print current state + 24h uptime per service")
     common(p_status)
+    p_status.add_argument("--json", action="store_true", help="output status as JSON")
+    p_status.add_argument("--html", metavar="PATH", help="write a static HTML status page to PATH")
 
     args = parser.parse_args(argv)
     logging.basicConfig(
@@ -93,7 +110,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         return 0
     if args.command == "status":
-        return cmd_status(cfg)
+        return cmd_status(cfg, as_json=args.json, html_path=args.html)
     return 2
 
 

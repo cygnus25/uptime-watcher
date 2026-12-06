@@ -145,6 +145,15 @@ class Store:
             "SELECT * FROM services ORDER BY name"
         ).fetchall()
 
+    def recent_checks(self, name: str, limit: int = 24) -> list[dict]:
+        """Return up to ``limit`` most recent checks in chronological order."""
+        rows = self.conn.execute(
+            "SELECT ts, state, latency_ms, detail FROM status_log "
+            "WHERE service=? ORDER BY ts DESC LIMIT ?",
+            (name, limit),
+        ).fetchall()
+        return [dict(r) for r in reversed(rows)]
+
     # -- retention -----------------------------------------------------------
 
     def prune(self, retention_days: int = RETENTION_DAYS) -> int:
