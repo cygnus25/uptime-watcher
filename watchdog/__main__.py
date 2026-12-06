@@ -18,6 +18,7 @@ from . import __version__
 from .config import ConfigError, load_config
 from .report import build_status_payload, render_html, render_json
 from .scheduler import check_once, run_daemon
+from .server import serve_forever
 from .store import Store
 
 
@@ -85,6 +86,13 @@ def main(argv: list[str] | None = None) -> int:
     p_status.add_argument("--json", action="store_true", help="output status as JSON")
     p_status.add_argument("--html", metavar="PATH", help="write a static HTML status page to PATH")
 
+    p_serve = sub.add_parser("serve", help="serve a live real-time HTML status dashboard")
+    common(p_serve)
+    p_serve.add_argument("--host", default="127.0.0.1", help="bind host (default: 127.0.0.1)")
+    p_serve.add_argument("--port", "-p", type=int, default=8080, help="bind port (default: 8080)")
+    p_serve.add_argument("--refresh", type=int, default=5, help="browser refresh interval in seconds (default: 5)")
+    p_serve.add_argument("--no-poll", action="store_true", help="serve DB read-only without background polling")
+
     args = parser.parse_args(argv)
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.INFO,
@@ -111,6 +119,15 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "status":
         return cmd_status(cfg, as_json=args.json, html_path=args.html)
+    if args.command == "serve":
+        serve_forever(
+            cfg,
+            host=args.host,
+            port=args.port,
+            refresh_seconds=args.refresh,
+            poll=not args.no_poll,
+        )
+        return 0
     return 2
 
 

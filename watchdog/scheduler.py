@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import logging
 import signal
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import Callable, Optional
@@ -192,7 +193,7 @@ def check_once(cfg: Config) -> dict[str, CheckResult]:
         store.close()
 
 
-def run_daemon(cfg: Config) -> None:
+def run_daemon(cfg: Config, stop_event: threading.Event | None = None) -> None:
     """Long-lived loop. Each tick, poll any service whose interval elapsed."""
     store = Store(cfg.db_path)
     orch = Orchestrator(cfg, store)
@@ -200,11 +201,11 @@ def run_daemon(cfg: Config) -> None:
     log.info("watchdog started: %d services, poll tick %ss, pruned %d old rows",
              len(cfg.services), cfg.poll_interval, pruned)
 
-    stopping = {"v": False}
+    stopping = stop_event or threading.Event()
 
     def _stop(signum, frame):
         log.info("signal %s, shutting down", signum)
-        stopping["v"] = True
+        stopping.set()
 
     for sig in (signal.SIGINT, getattr(signal, "SIGTERM", None)):
         if sig is not None:
@@ -215,16 +216,18 @@ def run_daemon(cfg: Config) -> None:
 
     next_due: dict[str, float] = {s.name: 0.0 for s in cfg.services}
     try:
-        while not stopping["v"]:
+        while not stopping.is_set():
             now = time.monotonic()
             for svc in cfg.services:
+                if stopping.is_set():
+                    break
                 if now >= next_due[svc.name]:
                     next_due[svc.name] = time.monotonic() + svc.interval_seconds
                     try:
                         orch.poll_once(svc)
                     except Exception:
                         log.exception("poll of %s raised; continuing", svc.name)
-            time.sleep(min(cfg.poll_interval, 5.0))
+            stopping.wait(min(cfg.poll_interval, 5.0))
     finally:
         store.close()
         log.info("watchdog stopped")

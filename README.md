@@ -41,9 +41,10 @@ python -m watchdog check-once --config .\config.toml
 python -m watchdog status --config .\config.toml
 python -m watchdog status --config .\config.toml --json
 python -m watchdog status --config .\config.toml --html .\status.html
+python -m watchdog serve --config .\config.toml
 ```
 
-The first check writes `watchdog.db` by default. `status` reads that local SQLite history and shows each service's state and recent uptime. Passing `--json` outputs machine-readable status, and `--html <path>` writes a self-contained dark-mode HTML status page you can open in a browser or publish to static hosting. `check-once` can exit 1 when a service is down; read its status output before treating that as a program failure. Start the continuous monitor with `python -m watchdog run --config .\config.toml` and stop it with Ctrl+C. To enable alerts for that PowerShell session, set `$env:WATCHDOG_DISCORD_WEBHOOK` to your own Discord webhook URL before running checks. The webhook and monitored targets require network access.
+The first check writes `watchdog.db` by default. `status` reads that local SQLite history and shows each service's state and recent uptime. Passing `--json` outputs machine-readable status, and `--html <path>` writes a static HTML status page. To run a **live real-time dashboard**, use `python -m watchdog serve --config .\config.toml` and open `http://127.0.0.1:8080` — it polls in the background, updates the UI automatically every 5 seconds, and includes a **Run Check Now** button. `check-once` can exit 1 when a service is down; read its status output before treating that as a program failure. Start the headless continuous monitor with `python -m watchdog run --config .\config.toml` and stop it with Ctrl+C. To enable alerts for that PowerShell session, set `$env:WATCHDOG_DISCORD_WEBHOOK` to your own Discord webhook URL before running checks. The webhook and monitored targets require network access.
 
 On Linux/macOS:
 
@@ -78,11 +79,12 @@ sudo systemctl daemon-reload && sudo systemctl enable --now watchdog
 
 ```
 watchdog/
-  __main__.py     argparse CLI: run | check-once | status (--json, --html)
+  __main__.py     argparse CLI: run | check-once | status (--json, --html) | serve
   config.py       TOML load + validation (stdlib tomllib)
   scheduler.py    poll loop + the alert state machine (pure `decide()`)
   alerting.py     Discord webhook POST via urllib
-  report.py       JSON + self-contained HTML status page renderers
+  report.py       JSON + static/live HTML status page renderers
+  server.py       stdlib ThreadingHTTPServer live dashboard (/, /api/status, /api/check)
   store.py        SQLite: services / status_log / alerts_log, WAL, 90-day prune
   checks/
     http.py       GET, status + latency, optional keyword-in-body assertion

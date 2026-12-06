@@ -70,7 +70,13 @@ def render_json(payload: dict[str, Any]) -> str:
     return json.dumps(payload, indent=2)
 
 
-def render_html(payload: dict[str, Any], title: str = "Watchdog Status") -> str:
+def render_html(
+    payload: dict[str, Any],
+    title: str = "Watchdog Status",
+    live_api: str | None = None,
+    refresh_seconds: int = 5,
+    can_trigger_check: bool = False,
+) -> str:
     """Render a zero-dependency, self-contained HTML status page."""
     overall = payload.get("overall_status", "unknown")
     banner_map = {
@@ -119,6 +125,145 @@ def render_html(payload: dict[str, Any], title: str = "Watchdog Status") -> str:
 
     body_content = "\n".join(cards_html) if cards_html else '<p class="empty">Run <code>watchdog check-once</code> first to populate service checks.</p>'
 
+    live_controls = ""
+    live_script = ""
+    if live_api:
+        check_btn = (
+            '<button id="check-now" type="button" class="btn">Run Check Now</button>'
+            if can_trigger_check
+            else ""
+        )
+        live_controls = f"""
+        <div class="live-bar">
+          <span class="live-pill"><span class="dot"></span> LIVE · every {int(refresh_seconds)}s</span>
+          {check_btn}
+        </div>
+        """
+        live_script = f"""
+  <script>
+    (function () {{
+      const API_URL = {json.dumps(live_api)};
+      const INTERVAL_MS = {max(1, int(refresh_seconds))} * 1000;
+      const BANNERS = {{
+        operational: ["All Systems Operational", "#16a34a", "#052e16"],
+        degraded: ["Certificate / Service Warning", "#d97706", "#451a03"],
+        outage: ["Service Disruption Detected", "#dc2626", "#450a0a"],
+        unknown: ["No Check Data Recorded Yet", "#64748b", "#0f172a"]
+      }};
+
+      const bannerEl = document.getElementById("banner");
+      const gridEl = document.getElementById("grid");
+      const subEl = document.getElementById("generated-at");
+      const checkBtn = document.getElementById("check-now");
+
+      function renderPayload(data) {{
+        const info = BANNERS[data.overall_status] || BANNERS.unknown;
+        bannerEl.textContent = info[0];
+        bannerEl.style.borderColor = info[1];
+        bannerEl.style.background = info[2];
+        subEl.textContent = "Updated " + new Date(data.generated_at_utc).toLocaleTimeString() + " · Powered by watchdog (Python stdlib)";
+
+        gridEl.textContent = "";
+        if (!data.services || data.services.length === 0) {{
+          const p = document.createElement("p");
+          p.className = "empty";
+          p.textContent = "Waiting for first check results...";
+          gridEl.appendChild(p);
+          return;
+        }}
+
+        for (const svc of data.services) {{
+          const card = document.createElement("article");
+          card.className = "card";
+
+          const head = document.createElement("div");
+          head.className = "card-head";
+
+          const left = document.createElement("div");
+          const h2 = document.createElement("h2");
+          h2.textContent = svc.name;
+          const meta = document.createElement("p");
+          meta.className = "meta";
+          meta.append(document.createTextNode(svc.kind.toUpperCase() + " · "));
+          const code = document.createElement("code");
+          code.textContent = svc.target;
+          meta.appendChild(code);
+          left.append(h2, meta);
+
+          const badge = document.createElement("span");
+          badge.className = "badge badge-" + svc.state;
+          badge.textContent = svc.state.toUpperCase();
+          head.append(left, badge);
+
+          const metrics = document.createElement("div");
+          metrics.className = "metrics";
+          const mUp = document.createElement("span");
+          const bUp = document.createElement("strong");
+          bUp.textContent = "24h Uptime: ";
+          mUp.append(bUp, document.createTextNode(svc.uptime_24h_percent !== null ? svc.uptime_24h_percent.toFixed(1) + "%" : "n/a"));
+
+          const mLat = document.createElement("span");
+          const bLat = document.createElement("strong");
+          bLat.textContent = "Latency: ";
+          mLat.append(bLat, document.createTextNode(svc.latency_ms !== null ? Math.round(svc.latency_ms) + " ms" : "-"));
+          metrics.append(mUp, mLat);
+
+          const ticks = document.createElement("div");
+          ticks.className = "ticks";
+          ticks.setAttribute("aria-label", "Recent checks");
+          if (svc.recent_checks && svc.recent_checks.length > 0) {{
+            for (const item of svc.recent_checks) {{
+              const tick = document.createElement("span");
+              tick.className = "tick tick-" + item.state;
+              tick.title = item.ts_utc + " — " + item.state;
+              ticks.appendChild(tick);
+            }}
+          }} else {{
+            const none = document.createElement("span");
+            none.className = "no-history";
+            none.textContent = "No history";
+            ticks.appendChild(none);
+          }}
+
+          const detail = document.createElement("p");
+          detail.className = "detail";
+          detail.textContent = svc.detail || "";
+
+          card.append(head, metrics, ticks, detail);
+          gridEl.appendChild(card);
+        }}
+      }}
+
+      async function refresh() {{
+        try {{
+          const res = await fetch(API_URL, {{ cache: "no-store" }});
+          if (res.ok) {{
+            renderPayload(await res.json());
+          }}
+        }} catch (_err) {{}}
+      }}
+
+      if (checkBtn) {{
+        checkBtn.addEventListener("click", async () => {{
+          checkBtn.disabled = true;
+          checkBtn.textContent = "Checking...";
+          try {{
+            const res = await fetch("/api/check", {{ method: "POST" }});
+            if (res.ok) {{
+              renderPayload(await res.json());
+            }}
+          }} finally {{
+            checkBtn.disabled = false;
+            checkBtn.textContent = "Run Check Now";
+          }}
+        }});
+      }}
+
+      setInterval(refresh, INTERVAL_MS);
+    }})();
+  </script>
+        """
+
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -137,9 +282,27 @@ def render_html(payload: dict[str, Any], title: str = "Watchdog Status") -> str:
       padding: 2rem 1rem;
     }}
     .wrap {{ max-width: 860px; margin: 0 auto; }}
-    header {{ margin-bottom: 1.5rem; }}
+    header {{ display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.5rem; }}
     h1 {{ margin: 0 0 0.25rem; font-size: 1.75rem; }}
     .sub {{ color: #94a3b8; font-size: 0.9rem; margin: 0; }}
+    .live-bar {{ display: flex; align-items: center; gap: 0.65rem; }}
+    .live-pill {{
+      display: inline-flex; align-items: center; gap: 0.4rem;
+      background: #052e16; border: 1px solid #16a34a; color: #86efac;
+      padding: 0.25rem 0.65rem; border-radius: 999px; font-size: 0.78rem; font-weight: 600;
+    }}
+    .dot {{
+      width: 8px; height: 8px; border-radius: 50%; background: #22c55e;
+      animation: pulse 1.6s infinite ease-in-out;
+    }}
+    @keyframes pulse {{ 0%, 100% {{ opacity: 1; }} 50% {{ opacity: 0.35; }} }}
+    .btn {{
+      background: #1e293b; color: #e2e8f0; border: 1px solid #334155;
+      border-radius: 8px; padding: 0.35rem 0.75rem; font-size: 0.82rem; font-weight: 600;
+      cursor: pointer;
+    }}
+    .btn:hover {{ background: #334155; }}
+    .btn:disabled {{ opacity: 0.6; cursor: wait; }}
     .banner {{
       border: 1px solid {accent};
       background: {banner_bg};
@@ -185,15 +348,19 @@ def render_html(payload: dict[str, Any], title: str = "Watchdog Status") -> str:
 <body>
   <main class="wrap">
     <header>
-      <h1>{safe_title}</h1>
-      <p class="sub">Generated at {generated} · Powered by watchdog (Python stdlib)</p>
+      <div>
+        <h1>{safe_title}</h1>
+        <p id="generated-at" class="sub">Generated at {generated} · Powered by watchdog (Python stdlib)</p>
+      </div>
+      {live_controls}
     </header>
-    <div class="banner">{html.escape(banner_text)}</div>
-    <section class="grid">
+    <div id="banner" class="banner">{html.escape(banner_text)}</div>
+    <section id="grid" class="grid">
       {body_content}
     </section>
     <footer>Zero-dependency self-hosted uptime monitor</footer>
   </main>
+  {live_script}
 </body>
 </html>
 """
